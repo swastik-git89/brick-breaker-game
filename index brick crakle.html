@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brick Breaker</title>
+<meta name="claude:search" content="A brick breaker arcade game, like Breakout. Slide the paddle to angle the ball, clear all bricks, and face harder levels. Colorful glazed-tile bricks on a plum board.">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3edf7;--fg:#2b1740;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#140a20;--fg:#f0e6fa}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#140a20;--fg:#f0e6fa}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:Bungee,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#hud{display:flex;gap:18px;font-size:14px}
+canvas{width:min(96vw,calc((100vh - 130px)*2/3));aspect-ratio:2/3;border-radius:14px;background:#2b1740;touch-action:none}
+input{width:min(90vw,360px);accent-color:#ff5d8f}
+</style>
+</head>
+<body>
+<div id="hud"><span id="lv"></span><span id="sc"></span><span id="li"></span><span id="bs"></span></div>
+<canvas id="c" width="720" height="1080" aria-label="Game board"></canvas>
+<input id="slide" type="range" min="0" max="360" value="180" aria-label="Move paddle">
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),slide=document.getElementById('slide');
+x.scale(2,2);
+const COL=['#ffd166','#ff8c42','#ff5d8f','#9b7bff'];
+let level,score,lives,bricks,px=180,pw,ball,speed,state,keys={},t=0,best=0;
+try{best=+localStorage.getItem('best')||0}catch(e){}
+
+function newGame(){level=1;score=0;lives=3;build();state='ready'}
+function build(){
+  pw=Math.max(46,96-(level-1)*8);
+  speed=Math.min(620,300+(level-1)*35);
+  bricks=[];
+  const rows=Math.min(10,3+level),cols=Math.min(9,6+Math.floor(level/2)),w=340/cols;
+  for(let r=0;r<rows;r++)for(let k=0;k<cols;k++){
+    if(level%3==0&&(r+k)%5==0)continue;
+    let hp=1;
+    if(level>=3&&r<level-2)hp=2;
+    if(level>=5&&r<level-4)hp=3;
+    if(level>=7&&r<level-6)hp=4;
+    bricks.push({x:10+k*w,y:40+r*22,w:w-4,h:18,hp,dx:level>=4&&r%2?1:0});
+  }
+  reset();
+}
+function reset(){ball={x:px,y:500,r:7,vx:0,vy:0}}
+function aim(){return Math.sin(t*2)*1.0}
+function launch(){
+  if(state=='ready'){const a=aim();ball.vx=Math.sin(a)*speed;ball.vy=-Math.cos(a)*speed;state='play'}
+  else if(state=='clear'){level++;build();state='ready'}
+  else if(state=='over'){newGame()}
+  else if(state=='pause')state='play';
+}
+function move(v){px=Math.max(pw/2,Math.min(360-pw/2,v));slide.value=px}
+const point=e=>{const r=c.getBoundingClientRect();move((e.clientX-r.left)*360/r.width)};
+c.onpointermove=point;
+c.onpointerdown=e=>{point(e);launch()};
+slide.oninput=()=>move(+slide.value);
+slide.onchange=()=>{if(state=='ready')launch()};
+onkeydown=e=>{
+  keys[e.key]=1;
+  if(e.key==' '){e.preventDefault();launch()}
+  if(e.key=='p'&&state=='play')state='pause';
+};
+onkeyup=e=>keys[e.key]=0;
+document.onvisibilitychange=()=>{if(document.hidden&&state=='play')state='pause'};
+
+function step(dt){
+  const b=ball;
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  if(b.x<b.r){b.x=b.r;b.vx=Math.abs(b.vx)}
+  if(b.x>360-b.r){b.x=360-b.r;b.vx=-Math.abs(b.vx)}
+  if(b.y<b.r){b.y=b.r;b.vy=Math.abs(b.vy)}
+  // paddle: where the ball lands sets the bounce angle
+  if(b.vy>0&&b.y+b.r>=508&&b.y<=516&&Math.abs(b.x-px)<=pw/2+b.r){
+    const a=Math.max(-1,Math.min(1,(b.x-px)/(pw/2)))*1.1;
+    b.vx=Math.sin(a)*speed;b.vy=-Math.cos(a)*speed;
+  }
+  for(let i=0;i<bricks.length;i++){
+    const k=bricks[i];
+    const dx=b.x-Math.max(k.x,Math.min(b.x,k.x+k.w)),dy=b.y-Math.max(k.y,Math.min(b.y,k.y+k.h));
+    if(dx*dx+dy*dy>b.r*b.r)continue;
+    if(Math.abs(dx)>Math.abs(dy))b.vx=Math.sign(dx)*Math.abs(b.vx);
+    else b.vy=(Math.sign(dy)||-Math.sign(b.vy))*Math.abs(b.vy);
+    score+=10;
+    if(--k.hp<1)bricks.splice(i,1);
+    break;
+  }
+  if(!bricks.length){state='clear';score+=100*level}
+  else if(b.y>550){
+    if(--lives<1)state='over';else{state='ready';reset()}
+  }
+}
+function text(s,y,z){x.fillStyle='#fff';x.font=z+'px Bungee,sans-serif';x.textAlign='center';x.fillText(s,180,y)}
+let last=0;
+function loop(now){
+  const dt=Math.min(.03,(now-last)/1000);last=now;t+=dt;
+  if(keys.ArrowLeft)move(px-420*dt);
+  if(keys.ArrowRight)move(px+420*dt);
+  move(px);
+  if(state!='pause')for(const k of bricks){
+    if(!k.dx)continue;
+    k.x+=k.dx*(10+level*3)*dt;
+    if(k.x<2)k.dx=1;
+    if(k.x+k.w>358)k.dx=-1;
+  }
+  if(state=='ready'){ball.x=px;ball.y=500}
+  if(state=='play')for(let i=0;i<4&&state=='play';i++)step(dt/4);
+  x.clearRect(0,0,360,540);
+  for(const k of bricks){
+    x.fillStyle=COL[k.hp-1];x.beginPath();x.roundRect(k.x,k.y,k.w,k.h,4);x.fill();
+    x.fillStyle='#fff6';x.fillRect(k.x+3,k.y+3,k.w-6,3);
+    if(k.hp>1){x.fillStyle='#2b1740';x.font='10px Bungee,sans-serif';x.textAlign='center';x.fillText(k.hp,k.x+k.w/2,k.y+14)}
+  }
+  x.fillStyle='#6ee7d8';x.beginPath();x.roundRect(px-pw/2,508,pw,12,6);x.fill();
+  if(state=='ready'){
+    const a=aim();x.strokeStyle='#fff9';x.setLineDash([3,7]);x.beginPath();x.moveTo(ball.x,ball.y);
+    x.lineTo(ball.x+Math.sin(a)*90,ball.y-Math.cos(a)*90);x.stroke();x.setLineDash([]);
+    text('Level '+level,360,24);text('Tap or press space to shoot',390,12);
+  }
+  x.fillStyle='#fff';x.beginPath();x.arc(ball.x,ball.y,ball.r,0,7);x.fill();
+  if(state=='clear'){text('Level '+level+' cleared',330,22);text('Tap for level '+(level+1),360,14)}
+  if(state=='over'){text('Game over',330,28);text('Score '+score+'. Tap to play again',360,13)}
+  if(state=='pause')text('Paused. Tap to resume',340,15);
+  if(score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}
+  lv.textContent='Level '+level;sc.textContent='Score '+score;li.textContent='Balls '+lives;bs.textContent='Best '+best;
+  requestAnimationFrame(loop);
+}
+newGame();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
